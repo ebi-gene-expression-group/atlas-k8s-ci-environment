@@ -1,0 +1,125 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "scxa-nginx-cache.fullname" . }}
+  labels:
+    {{- include "scxa-nginx-cache.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "scxa-nginx-cache.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "scxa-nginx-cache.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if .Values.proxy.createConfigMap }}
+        checksum/ebi-proxy: {{ include (print $.Template.BasePath "/ebi-proxy.yaml") . | sha256sum }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if eq (include "scxa-nginx-cache.purgeOpsAuthEnabled" .) "true" }}
+      initContainers:
+        - name: nginx-purge-htpasswd
+          image: "{{ .Values.htpasswdImage.repository }}:{{ .Values.htpasswdImage.tag }}"
+          imagePullPolicy: {{ .Values.htpasswdImage.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              htpasswd -nbB "$HTPASSWD_USER" "$(cat /etc/nginx-purge-secret/nginx-purge-password)" > /shared/purge.htpasswd
+              chmod 644 /shared/purge.htpasswd
+          env:
+            - name: HTPASSWD_USER
+              value: {{ .Values.cache.purge.opsAuth.username | quote }}
+          volumeMounts:
+            - name: nginx-purge-auth
+              mountPath: /shared
+            - name: purge-secrets
+              mountPath: /etc/nginx-purge-secret
+              readOnly: true
+      {{- end }}
+      containers:
+        - name: wwwcache-tunnel
+          # Fixed image: args are socat PROXY/CONNECT syntax; a different image will not work.
+          image: alpine/socat:1.8.0.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - TCP-LISTEN:{{ .Values.proxy.tunnel.port }},bind=127.0.0.1,fork,reuseaddr
+            - PROXY:{{ .Values.proxy.host }}:{{ include "scxa-nginx-cache.upstreamHost" . }}:{{ include "scxa-nginx-cache.upstreamPort" . }},proxyport={{ .Values.proxy.port }}
+          resources:
+            {{- toYaml .Values.proxy.tunnel.resources | nindent 12 }}
+        - name: nginx
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: nginx
+              containerPort: 8081
+              protocol: TCP
+          env:
+            {{- include "scxa-nginx-cache.proxyEnv" . | nindent 12 }}
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+            {{- if eq (include "scxa-nginx-cache.purgeOpsAuthEnabled" .) "true" }}
+            - name: nginx-purge-auth
+              mountPath: /etc/nginx/purge.htpasswd
+              subPath: purge.htpasswd
+              readOnly: true
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.contextPath }}/json/health
+              port: nginx
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.contextPath }}/json/health
+              port: nginx
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: {{ include "scxa-nginx-cache.fullname" . }}-config
+            items:
+              - key: nginx.conf
+                path: nginx.conf
+        - name: nginx-cache
+          persistentVolumeClaim:
+            claimName: {{ include "scxa-nginx-cache.fullname" . }}-cache
+        {{- if eq (include "scxa-nginx-cache.purgeOpsAuthEnabled" .) "true" }}
+        - name: nginx-purge-auth
+          emptyDir: {}
+        - name: purge-secrets
+          secret:
+            secretName: {{ include "scxa-nginx-cache.fullname" . }}-secrets
+            items:
+              - key: nginx-purge-password
+                path: nginx-purge-password
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

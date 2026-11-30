@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "scxa-nginx-cache.fullname" . }}
+  labels:
+    {{- include "scxa-nginx-cache.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: nginx
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "scxa-nginx-cache.selectorLabels" . | nindent 4 }}

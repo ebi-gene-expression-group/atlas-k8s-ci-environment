@@ -104,9 +104,21 @@ spec:
   volumeClaimTemplates:
     - metadata:
         name: data
+        # volumeClaimTemplates are immutable. app.labels includes helm.sh/chart and
+        # app.kubernetes.io/version, which change on every chart bump and make
+        # helm upgrade fail. Keep the labels already on the StatefulSet.
         labels:
-          {{- include "app.labels" . | nindent 10 }}
+          {{- $sts := lookup "apps/v1" "StatefulSet" .Release.Namespace (printf "%s-postgresql" (include "app.fullname" .)) }}
+          {{- $keep := dict -}}
+          {{- if and $sts $sts.spec.volumeClaimTemplates -}}
+          {{- $keep = (index $sts.spec.volumeClaimTemplates 0).metadata.labels | default dict -}}
+          {{- end -}}
+          {{- if $keep }}
+          {{- toYaml $keep | nindent 10 }}
+          {{- else }}
+          {{- include "app.selectorLabels" . | nindent 10 }}
           app.kubernetes.io/component: postgresql
+          {{- end }}
       spec:
         accessModes: ["ReadWriteOnce"]
         {{- if .Values.postgresql.persistence.storageClassName }}

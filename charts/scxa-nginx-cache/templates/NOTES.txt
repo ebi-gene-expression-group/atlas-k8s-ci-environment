@@ -1,0 +1,19 @@
+SCXA nginx cache deployed.
+
+  Service: {{ include "scxa-nginx-cache.fullname" . }} ({{ .Values.service.type }})
+  Namespace: {{ .Release.Namespace }}
+  Upstream Tomcat: {{ .Values.upstream }}
+  Context path: {{ .Values.contextPath }}
+
+VTM service discovery args (hh-wp-webadmin-115):
+
+  -s {{ include "scxa-nginx-cache.fullname" . }} -c hh-wp-webadmin-115-vtm-user -n {{ .Release.Namespace }}
+
+Smoke test after deploy:
+
+  NODEPORT=$(kubectl -n {{ .Release.Namespace }} get svc {{ include "scxa-nginx-cache.fullname" . }} -o jsonpath='{.spec.ports[0].nodePort}')
+  NODE=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+  curl -sS -D- -o /dev/null -H 'Host: www.ebi.ac.uk' "http://${NODE}:${NODEPORT}{{ .Values.contextPath }}/json/health"
+
+Do not retarget Traffic Manager pools until health returns 200 with body {"solr":"UP","db":"UP"}.
+Then confirm X-Cache-Status MISS then HIT on a sample {{ .Values.contextPath }} page.

@@ -1,0 +1,98 @@
+# SCXA nginx cache — proxies to Tomcat on a VM (default wp-p1m2-99).
+# Deploy to hh-wp-webadmin-115, namespace scxa:
+#   kubectl create namespace scxa --dry-run=client -o yaml | kubectl apply -f -
+#   helm upgrade --install scxa-nginx-cache ./charts/scxa-nginx-cache -n scxa \
+#     --set cache.purge.opsAuth.password='...'
+
+fullnameOverride: scxa-nginx-cache
+nameOverride: ""
+
+replicaCount: 1
+
+image:
+  repository: dockerhub.ebi.ac.uk/ebi-gene-expression/atlas-web-bulk/nginx-cache-purge
+  tag: "1.29.5"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Tomcat upstream (host:port). DNS must resolve from the cluster.
+# Use FQDN so cluster DNS can resolve (short name is not in search domains).
+upstream: "wp-p1m2-99.ebi.ac.uk:8080"
+
+# App context path — used for health/admin bypass and purge ops paths
+contextPath: /gxa/sc
+
+service:
+  type: NodePort
+  port: 80
+  # targetPort is the nginx listen port in the container
+  targetPort: 8081
+
+resources:
+  requests:
+    memory: 64Mi
+    cpu: 50m
+  limits:
+    memory: 128Mi
+    cpu: 200m
+
+proxyConnectTimeout: 10s
+proxySendTimeout: 600s
+proxyReadTimeout: 600s
+clientMaxBodySize: 140m
+
+# Outbound HTTP proxy (EBI wwwcache). nginx ignores HTTP_PROXY for proxy_pass,
+# so a socat sidecar CONNECTs to upstream via Squid and nginx proxies to localhost.
+# Set createConfigMap: false when ebi-proxy already exists in the namespace.
+proxy:
+  createConfigMap: true
+  configMapName: ebi-proxy
+  httpProxy: "http://hh-wwwcache.ebi.ac.uk:3128"
+  httpsProxy: "http://hh-wwwcache.ebi.ac.uk:3128"
+  host: "hh-wwwcache.ebi.ac.uk"
+  port: "3128"
+  noProxy: "localhost,127.0.0.1,*.cluster.local,*.svc,*.svc.cluster.local"
+  # socat image is fixed in the Deployment (CONNECT via Squid); only the
+  # listen port and resources are tunable.
+  tunnel:
+    port: 18080
+    resources:
+      requests:
+        memory: 16Mi
+        cpu: 10m
+      limits:
+        memory: 32Mi
+        cpu: 50m
+
+cache:
+  enabled: true
+  zoneSize: 10m
+  maxSize: 1536m
+  inactive: 7d
+  valid200: 60d
+  purge:
+    enabled: true
+    opsAuth:
+      enabled: true
+      username: cacheops
+      # Required when opsAuth.enabled=true — set at deploy time, never commit.
+      password: ""
+    allowPurgeAll: false
+    allow:
+      - 127.0.0.1
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+  storageSize: 2Gi
+  storageClassName: standard-nfs-production
+  accessMode: ReadWriteMany
+
+htpasswdImage:
+  repository: httpd
+  tag: "2.4-alpine"
+  pullPolicy: IfNotPresent
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

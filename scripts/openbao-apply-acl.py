@@ -24,6 +24,7 @@ ADMIN_POLICY_PATH = ROOT / "charts/openbao/acl/openbao-admin.hcl"
 ADMIN_POLICY_NAME = "openbao-admin"
 ADMIN_OIDC_ROLE = "admin"
 GXA_CHART = ROOT / "charts/gxa"
+SCXA_NGINX_CHART = ROOT / "charts/scxa-nginx-cache"
 BAO_ADDR = os.environ.get("BAO_ADDR", "https://openbao.hh-webadmin-35.wp-k8s.ebi.ac.uk")
 ACTOR = os.environ.get("OPENBAO_ACTOR", "root")
 
@@ -584,6 +585,18 @@ def map_gxa_helm_to_kv(helm: dict) -> dict:
     return out
 
 
+def map_scxa_nginx_helm_to_kv(helm: dict) -> dict:
+    """Map scxa-nginx-cache .secrets-*.yaml onto catalog class/name dicts."""
+    out: dict = {}
+    ops_auth = ((helm.get("cache") or {}).get("purge") or {}).get("opsAuth") or {}
+    if ops_auth.get("password"):
+        out.setdefault("ops", {})["nginx-cache-purge"] = {
+            "username": str(ops_auth.get("username") or "cacheops"),
+            "password": str(ops_auth["password"]),
+        }
+    return out
+
+
 def load_kv_seed_values() -> dict:
     values: dict = {}
     envs: list[str] = []
@@ -595,6 +608,17 @@ def load_kv_seed_values() -> dict:
             envs.append(env)
     if envs:
         print(f"Loaded GXA Helm secrets for: {', '.join(envs)}")
+    # .secrets-115.yaml seeds scxa/public (cluster hh-wp-webadmin-115 / namespace scxa).
+    scxa_envs: list[str] = []
+    for path in sorted(SCXA_NGINX_CHART.glob(".secrets-*.yaml")):
+        tag = path.name.removeprefix(".secrets-").removesuffix(".yaml")
+        env = "public" if tag in ("115", "public") else tag
+        mapped = map_scxa_nginx_helm_to_kv(load_yaml(path))
+        if mapped:
+            values.setdefault("scxa", {})[env] = mapped
+            scxa_envs.append(f"{tag}->{env}")
+    if scxa_envs:
+        print(f"Loaded SCXA nginx-cache secrets for: {', '.join(scxa_envs)}")
     if KV_VALUES_PATH.is_file():
         print(f"Merging {KV_VALUES_PATH.name}")
         values = deep_merge(values, load_yaml(KV_VALUES_PATH))

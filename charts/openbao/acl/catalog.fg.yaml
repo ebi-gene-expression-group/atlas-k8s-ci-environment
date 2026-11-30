@@ -32,6 +32,9 @@ services:
       staging: gxa-staging
       public: gxa-public
       fallback: gxa-fallback
+  scxa:
+    namespaces:
+      public: scxa
   fenix: {}
   annotare: {}
   fg-search: {}
@@ -45,7 +48,7 @@ services:
 groups:
   fg:
     display_name: Functional Genomics
-    services: [gxa, fenix, annotare, fg-search, boarding-pass, k8s, another-s3-manager]
+    services: [gxa, scxa, fenix, annotare, fg-search, boarding-pass, k8s, another-s3-manager]
     roles:
       viewer:
         grants:
@@ -126,6 +129,15 @@ secret_sets:
       - { class: ops, name: tomcat-curator, description: "Tomcat admin" }
       - { class: ops, name: nginx-cache-purge, description: "Sidecar nginx cache purge (Basic auth)" }
       - { class: ops, name: postgres-atlasdataload, description: "Data-load DB user + password" }
+  - service: scxa
+    environments: [public]
+    secrets:
+      - class: ops
+        name: nginx-cache-purge
+        description: "SCXA nginx cache purge (Basic auth) on hh-wp-webadmin-115"
+        fields: [username, password]
+        defaults:
+          username: cacheops
   - service: gxa
     environments: [ci]
     secrets:

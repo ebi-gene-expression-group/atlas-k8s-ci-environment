@@ -1,0 +1,6 @@
+apiVersion: v2
+name: scxa-nginx-cache
+description: Nginx reverse-proxy cache in front of Single Cell Expression Atlas (Tomcat on VM)
+type: application
+version: 0.1.0
+appVersion: "1.29.5"

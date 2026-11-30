@@ -7,7 +7,7 @@
 #   WARM_SEARCHES=1    -> warm_searches()    — baseline + differential search pages
 #
 # Individual results: tab-separated lines written to LOG_FILE (duration_s, status, bytes, method, url).
-# Summary (tps, throughput, avg latency): stdout, stderr, and LOG_FILE.summary. Progress/config: stderr.
+# Summary (tps, throughput, avg/p50/p75/p90 latency): stdout, stderr, and LOG_FILE.summary. Progress/config: stderr.
 # Config (env or .env): BASE_URL, EXPERIMENTS_JSON_URL, LIMIT, SHUFFLE, PARALLEL,
 #   REQUEST_INTERVAL_SECONDS, USER_START_INTERVAL_SECONDS,
 #   WARM_ACCESSIONS, WARM_BIOENTITIES, WARM_SEARCHES, SEARCH_QUERIES_FILE, SEARCH_QUERIES,
@@ -63,6 +63,7 @@ SEARCH_QUERIES_FILE="${SEARCH_QUERIES_FILE:-${SCRIPT_DIR}/search_terms.csv}"
 SEARCH_CONDITIONS="${SEARCH_CONDITIONS:-}"  # comma-separated conditionQuery override; empty = load SEARCH_CONDITIONS_FILE
 SEARCH_CONDITIONS_FILE="${SEARCH_CONDITIONS_FILE:-${SCRIPT_DIR}/search_conditions.csv}"
 SEARCH_SPECIES="${SEARCH_SPECIES:-}"  # comma-separated override; empty = load SPECIES_SUMMARY_URL
+SEARCH_SOURCES="${SEARCH_SOURCES:-ORGANISM_PART,CELL_LINE,DEVELOPMENTAL_STAGE,DISEASE,INDIVIDUAL,SAMPLING_SITE}"
 SPECIES_SUMMARY_URL="${SPECIES_SUMMARY_URL:-https://wwwdev.ebi.ac.uk/gxa/json/species-summary}"
 SORT_OUTPUT="${SORT_OUTPUT:-1}"
 PROGRESS="${PROGRESS:-1}"  # 1 = live counts for the active phase (experiments, bioentities, or searches)
@@ -115,6 +116,25 @@ format_bytes_total() {
   }'
 }
 
+# Nearest-rank percentiles of request duration (column 1). Prints: avg p50 p75 p90
+latency_percentiles() {
+  awk -F'\t' '$1 ~ /^[0-9]+(\.[0-9]+)?$/ { print $1 }' "$1" \
+    | sort -n \
+    | awk '
+      { v[++n] = $1 + 0; sum += $1 }
+      END {
+        if (n < 1) { print "0.000 0.000 0.000 0.000"; exit }
+        printf "%.3f %.3f %.3f %.3f\n", sum / n, pct(0.50), pct(0.75), pct(0.90)
+      }
+      function pct(p,    rank) {
+        rank = int(n * p + 0.999999)
+        if (rank < 1) rank = 1
+        if (rank > n) rank = n
+        return v[rank]
+      }
+    '
+}
+
 colorize_result_line() {
   local duration status bytes method url
   IFS=$'\t' read -r duration status bytes method url <<< "$1"
@@ -154,7 +174,7 @@ print_slowest_line() {
 
 emit_summary() {
   local total ok fail slowest run_elapsed aggregate_rps total_bytes aggregate_bps
-  local aggregate_bps_display total_bytes_display avg_latency summary_file status_counts
+  local aggregate_bps_display total_bytes_display avg_latency p50_latency p75_latency p90_latency summary_file status_counts
   local code count status_color
 
   total=$(wc -l <"$log_file" | tr -d ' ')
@@ -167,7 +187,7 @@ emit_summary() {
   aggregate_bps=$(awk -v b="$total_bytes" -v t="$run_elapsed" 'BEGIN { if (t > 0) print b / t; else print 0 }')
   aggregate_bps_display=$(format_bytes_rate "$aggregate_bps")
   total_bytes_display=$(format_bytes_total "$total_bytes")
-  avg_latency=$(awk -F'\t' '{ sum += $1; n++ } END { if (n > 0) printf "%.3f", sum / n; else print "0.000" }' "$log_file")
+  read -r avg_latency p50_latency p75_latency p90_latency < <(latency_percentiles "$log_file")
   status_counts=$(awk -F'\t' '{ c[$2]++ } END { for (s in c) printf "%s\t%s\n", s, c[s] }' "$log_file" | sort -n)
   summary_file="${LOG_FILE%.*}.summary"
 
@@ -184,6 +204,9 @@ emit_summary() {
     echo "tps:          ${aggregate_rps} req/s"
     echo "throughput:   ${aggregate_bps_display} (${total_bytes_display} total)"
     echo "avg latency:  ${avg_latency}s"
+    echo "p50 latency:  ${p50_latency}s"
+    echo "p75 latency:  ${p75_latency}s"
+    echo "p90 latency:  ${p90_latency}s"
     echo "slowest:      ${slowest}"
     echo "log file:     ${LOG_FILE}"
   } >"$summary_file"
@@ -217,6 +240,9 @@ emit_summary() {
       printf 'tps:          %b%s req/s%b\n' "$C_CYAN" "$aggregate_rps" "$C_RESET"
       printf 'throughput:   %b%s%b (%s total)\n' "$C_CYAN" "$aggregate_bps_display" "$C_RESET" "$total_bytes_display"
       printf 'avg latency:  %b%ss%b\n' "$C_CYAN" "$avg_latency" "$C_RESET"
+      printf 'p50 latency:  %b%ss%b\n' "$C_CYAN" "$p50_latency" "$C_RESET"
+      printf 'p75 latency:  %b%ss%b\n' "$C_CYAN" "$p75_latency" "$C_RESET"
+      printf 'p90 latency:  %b%ss%b\n' "$C_CYAN" "$p90_latency" "$C_RESET"
       printf '%b' "${C_MAGENTA}slowest:      ${C_RESET}"
       print_slowest_line "$slowest"
       printf '%b\n' "${C_DIM}log file:     ${C_RESET}${LOG_FILE}"
@@ -292,6 +318,9 @@ fi
 if [[ "$WARM_SEARCHES" == "1" ]]; then
   search_species+=("")
 fi
+search_sources=()
+sources_normalized="${SEARCH_SOURCES//,/ }"
+read -r -a search_sources <<< "$sources_normalized"
 
 CURL_WRITE_OUT='%{time_total}\t%{http_code}\t%{size_download}\t%{method}\t%{url_effective}\n'
 
@@ -338,6 +367,7 @@ if ((${#search_species[@]} > 0)); then
   species_display="${species_parts[*]}"
 fi
 echo "${C_DIM}SEARCH_SPECIES (${#search_species[@]}):${C_RESET} ${species_display}" >&2
+echo "${C_DIM}SEARCH_SOURCES (${#search_sources[@]}):${C_RESET} ${search_sources[*]}" >&2
 echo "${C_DIM}PROGRESS:${C_RESET} $PROGRESS" >&2
 echo "${C_DIM}HTML endpoints:${C_RESET} ${HTML_ENDPOINTS[*]}" >&2
 echo "${C_DIM}JSON endpoints:${C_RESET} ${JSON_ENDPOINTS[*]}" >&2
@@ -656,31 +686,39 @@ warm_bioentities() {
 # Search pages are global (one pass per run), not tied to an accession or bioentity.
 # gene_query and condition_query are raw terms; an empty term is sent as [].
 warm_searches() {
-  local gene_query="${1:-}"
+  local raw_gene="${1:-}"
   local species_query="${2:-}"
-  local condition_query="${3:-}"
+  local raw_condition="${3:-}"
   local search_term_category="${4:-symbol}"
-  
-  if [[ -n "$gene_query" ]]; then
-    gene_query="[{\"value\":\"${gene_query}\",\"category\":\"${search_term_category}\"}]"
+  local gene_query condition_query source
+
+  if [[ -n "$raw_gene" ]]; then
+    gene_query="[{\"value\":\"${raw_gene}\",\"category\":\"${search_term_category}\"}]"
   else
     gene_query="[]"
   fi
-  if [[ -n "$condition_query" ]]; then
-    condition_query="[{\"value\":\"${condition_query}\"}]"
+  if [[ -n "$raw_condition" ]]; then
+    condition_query="[{\"value\":\"${raw_condition}\"}]"
   else
     condition_query="[]"
   fi
 
-  curl -sS -L -o /dev/null \
-    --connect-timeout "$CONNECT_TIMEOUT" \
-    --max-time "$MAX_TIME" \
-    -w "$CURL_WRITE_OUT" \
-    --data-urlencode "geneQuery=${gene_query}" \
-    --data-urlencode "conditionQuery=${condition_query}" \
-    --data-urlencode "species=${species_query}" \
-    --data-urlencode 'source=ORGANISM_PART' \
-    "${BASE_URL}/json/baseline_experiments" >>"$log_file" 2>/dev/null || true
+  # The endpoint returns 400 when species is blank, when source is not a single
+  # factor type, or when both queries are empty.
+  if [[ -n "$species_query" && ( -n "$raw_gene" || -n "$raw_condition" ) ]]; then
+    for source in "${search_sources[@]}"; do
+      [[ -n "$source" ]] || continue
+      curl -sS -L -o /dev/null \
+        --connect-timeout "$CONNECT_TIMEOUT" \
+        --max-time "$MAX_TIME" \
+        -w "$CURL_WRITE_OUT" \
+        --data-urlencode "geneQuery=${gene_query}" \
+        --data-urlencode "conditionQuery=${condition_query}" \
+        --data-urlencode "species=${species_query}" \
+        --data-urlencode "source=${source}" \
+        "${BASE_URL}/json/baseline_experiments" >>"$log_file" 2>/dev/null || true
+    done
+  fi
 
   interruptible_sleep "$REQUEST_INTERVAL_SECONDS"
 
@@ -716,24 +754,28 @@ report_progress() {
   local accession="$3"
   local label="${progress_label:-experiments}"
   [[ "$PROGRESS" == "1" ]] || return 0
-  local logged elapsed req_per_sec
+  local logged elapsed req_per_sec avg_latency p50_latency p75_latency p90_latency
   logged=$(wc -l <"$log_file" | tr -d ' ')
   elapsed=$(awk -v s="$run_start" -v e="$(now_s)" 'BEGIN { printf "%.1f", e - s }')
   req_per_sec=$(awk -v n="$logged" -v t="$elapsed" 'BEGIN {
     if (t > 0) printf "%.1f", n / t
     else print "0.0"
   }')
-  mean_latency=$(awk '{sum+=$1} END {if(NR>0) printf "%.2f", sum/NR; else print "0.00"}' "$log_file")
+  read -r avg_latency p50_latency p75_latency p90_latency < <(latency_percentiles "$log_file")
   if [[ -t 2 && "$USE_COLOR" == "1" ]]; then
-    printf '\r%b%-12s %4d/%d%b  %brequests: %7s%b  %b%2.2f req/s%b  latency %b%2.2f s/req%b %s%b\033[K' \
+    printf '\r%b%-12s %4d/%d%b  %brequests: %7s%b  %b%2.2f req/s%b  latency avg %b%2.2fs%b  p50 %b%2.2f%b  p75 %b%2.2f%b  p90 %b%2.2f%b %s%b\033[K' \
       "$C_CYAN" "${label}:" "$current" "$total" "$C_RESET" \
       "$C_DIM" "$logged" "$C_RESET" \
       "$C_CYAN" "$req_per_sec" "$C_RESET" \
-      "$C_DIM" "$mean_latency" "$C_RESET" \
+      "$C_CYAN" "$avg_latency" "$C_RESET" \
+      "$C_CYAN" "$p50_latency" "$C_RESET" \
+      "$C_CYAN" "$p75_latency" "$C_RESET" \
+      "$C_CYAN" "$p90_latency" "$C_RESET" \
       "$accession" >&2
   else
-    printf '%-12s %4d/%d  requests: %7s  %2.2f req/s  %2.2f s/req %s\n' \
-      "${label}:" "$current" "$total" "$logged" "$req_per_sec" "$mean_latency" "$accession" >&2
+    printf '%-12s %4d/%d  requests: %7s  %2.2f req/s  latency avg %2.2fs  p50 %2.2f  p75 %2.2f  p90 %2.2f %s\n' \
+      "${label}:" "$current" "$total" "$logged" "$req_per_sec" \
+      "$avg_latency" "$p50_latency" "$p75_latency" "$p90_latency" "$accession" >&2
   fi
 }
 

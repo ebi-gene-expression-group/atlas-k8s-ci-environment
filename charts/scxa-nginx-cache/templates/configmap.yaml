@@ -1,0 +1,85 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "scxa-nginx-cache.fullname" . }}-config
+  labels:
+    {{- include "scxa-nginx-cache.labels" . | nindent 4 }}
+data:
+  nginx.conf: |
+    {{- if and .Values.cache.enabled .Values.cache.purge.enabled }}
+    load_module modules/ngx_http_cache_purge_module.so;
+    {{- end }}
+    worker_processes 1;
+    error_log /dev/stderr warn;
+    pid /tmp/nginx.pid;
+    events { worker_connections 1024; }
+    http {
+      include /etc/nginx/mime.types;
+      default_type application/octet-stream;
+      log_format main '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent $request_time $upstream_cache_status "$http_referer" "$http_user_agent"';
+      access_log /dev/stdout main;
+      sendfile on;
+      keepalive_timeout 65;
+      {{- if .Values.cache.enabled }}
+      proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=atlas:{{ .Values.cache.zoneSize }} max_size={{ .Values.cache.maxSize }} inactive={{ .Values.cache.inactive }};
+      proxy_temp_path /var/cache/nginx/proxy_temp;
+      # $request_body is empty once the body spills to disk. Those POSTs must not be cached,
+      # or different bodies for the same URL share one key. 999999 bytes is below the 1m buffer.
+      map $http_content_length $gxa_post_body_uncacheable {
+        default         1;
+        "~^[0-9]{1,6}$" 0;
+      }
+      map $request_method $gxa_skip_post_cache {
+        default 0;
+        POST    $gxa_post_body_uncacheable;
+      }
+      # GET and HEAD stay on the URL key. POST appends the body when the key is built.
+      map $request_method $gxa_cache_key_body {
+        default "";
+        POST    "|$request_body";
+      }
+      {{- end }}
+      server {
+        listen 8081;
+        client_max_body_size {{ .Values.clientMaxBodySize | default "1m" }};
+        {{- if .Values.cache.enabled }}
+        client_body_in_single_buffer on;
+        client_body_buffer_size 1m;
+        {{- end }}
+        location ~ ^{{ .Values.contextPath }}/json/(health|build)$ {
+          {{- include "scxa-nginx-cache.upstreamProxyPass" . | nindent 10 }}
+          proxy_cache off;
+          proxy_no_cache 1;
+          add_header X-Cache-Status $upstream_cache_status;
+        }
+        {{- if .Values.cache.enabled }}
+        location ~ ^{{ .Values.contextPath }}/admin(/|$) {
+          {{- include "scxa-nginx-cache.upstreamProxyPass" . | nindent 10 }}
+          proxy_cache off;
+          proxy_no_cache 1;
+          add_header X-Cache-Status $upstream_cache_status;
+        }
+        {{- end }}
+        {{- if eq (include "scxa-nginx-cache.purgeOpsAuthEnabled" .) "true" }}
+        {{- include "scxa-nginx-cache.cachePurgeOpsLocations" . | nindent 8 }}
+        {{- end }}
+        location / {
+          {{- include "scxa-nginx-cache.upstreamProxyPass" . | nindent 10 }}
+          {{- if .Values.cache.enabled }}
+          proxy_cache atlas;
+          # Include $host — Tomcat embeds absolute URLs from Host; NodePort
+          # browsing must not poison www/wwwdev cache entries.
+          proxy_cache_key "$host$uri$is_args$args$gxa_cache_key_body";
+          proxy_cache_valid 200 {{ .Values.cache.valid200 }};
+          proxy_cache_use_stale error timeout updating;
+          proxy_cache_methods GET HEAD POST;
+          proxy_cache_bypass $gxa_skip_post_cache;
+          proxy_no_cache $gxa_skip_post_cache;
+          {{- if and .Values.cache.purge.enabled (not .Values.cache.purge.opsAuth.enabled) }}
+          proxy_cache_purge PURGE{{ if .Values.cache.purge.allowPurgeAll }} purge_all{{ end }} from {{ join " " .Values.cache.purge.allow }};
+          {{- end }}
+          add_header X-Cache-Status $upstream_cache_status;
+          {{- end }}
+        }
+      }
+    }

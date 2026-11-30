@@ -1,0 +1,14 @@
+{{- if .Values.proxy.createConfigMap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.proxy.configMapName }}
+  labels:
+    {{- include "scxa-nginx-cache.labels" . | nindent 4 }}
+data:
+  HTTP_PROXY: {{ .Values.proxy.httpProxy | quote }}
+  HTTPS_PROXY: {{ .Values.proxy.httpsProxy | quote }}
+  PROXY_HOST: {{ .Values.proxy.host | quote }}
+  PROXY_PORT: {{ .Values.proxy.port | quote }}
+  NO_PROXY: {{ .Values.proxy.noProxy | quote }}
+{{- end }}
