@@ -50,6 +50,31 @@ path "sys/config/ui/*" {
   capabilities = ["create", "read", "update", "delete", "list", "sudo"]
 }
 
+# KV v2 on the kv mount. Default OIDC login does not get this policy.
+path "kv/metadata" {
+  capabilities = ["list"]
+}
+
+path "kv/data/*" {
+  capabilities = ["create", "read", "update", "patch", "delete", "list"]
+}
+
+path "kv/metadata/*" {
+  capabilities = ["create", "read", "update", "patch", "delete", "list"]
+}
+
+path "kv/delete/*" {
+  capabilities = ["update"]
+}
+
+path "kv/undelete/*" {
+  capabilities = ["update"]
+}
+
+path "kv/destroy/*" {
+  capabilities = ["update"]
+}
+
 path "auth/token/create" {
   capabilities = ["create", "update"]
 }

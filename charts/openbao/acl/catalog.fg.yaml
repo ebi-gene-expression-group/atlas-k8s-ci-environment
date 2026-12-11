@@ -68,7 +68,8 @@ users:
   amnon:
     email: amnon@ebi.ac.uk
     # Default OIDC login (UI / bao login) stays FG operator. OpenBao admin is
-    # OIDC role "admin": bao login -method=oidc -path=embl-ebi role=admin
+    # OIDC role "admin" (KV + identity/policies/AppRole):
+    # bao login -method=oidc -path=embl-ebi role=admin
     openbao_admin: true
     memberships:
       - { group: fg, role: operator }
@@ -92,6 +93,7 @@ users:
       - { group: fg, role: operator, services: [annotare] }
   jmiguel:
     email: jmiguel@ebi.ac.uk
+    openbao_admin: true
     memberships:
       - { group: fg, role: operator, services: [gxa, fenix, annotare] }
       - { group: fg, role: developer, services: [another-s3-manager] }
@@ -101,6 +103,7 @@ users:
       - { group: fg, role: developer, services: [gxa, fenix] }
       - { group: fg, role: operator, services: [annotare] }
       - { group: fg, role: developer, services: [another-s3-manager] }
+      - { group: fg, role: operator, services: [k8s] }
   sands:
     email: sands@ebi.ac.uk
     memberships:
