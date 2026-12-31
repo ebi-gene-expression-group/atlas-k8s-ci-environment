@@ -1,0 +1,12 @@
+metric_name,timestamp,metric_value,check,error,error_code,expected_response,group,method,name,proto,scenario,service,status,subproto,tls_version,url,extra_tags,metadata
+http_reqs,1796133278,1.000000,,,1500,false,::setup,GET,health,HTTP/2.0,,,500,,tls1.3,health,,
+http_req_duration,1796133278,6.915000,,,1500,false,::setup,GET,health,HTTP/2.0,,,500,,tls1.3,health,,
+http_req_blocked,1796133278,45.829000,,,1500,false,::setup,GET,health,HTTP/2.0,,,500,,tls1.3,health,,
+http_req_connecting,1796133278,3.615000,,,1500,false,::setup,GET,health,HTTP/2.0,,,500,,tls1.3,health,,
+http_req_tls_handshaking,1796133278,21.925000,,,1500,false,::setup,GET,health,HTTP/2.0,,,500,,tls1.3,health,,
+http_req_sending,1796133278,0.443000,,,1500,false,::setup,GET,health,HTTP/2.0,,,500,,tls1.3,health,,
+http_req_waiting,1796133278,6.197000,,,1500,false,::setup,GET,health,HTTP/2.0,,,500,,tls1.3,health,,
+http_req_receiving,1796133278,0.275000,,,1500,false,::setup,GET,health,HTTP/2.0,,,500,,tls1.3,health,,
+http_req_failed,1796133278,1.000000,,,1500,false,::setup,GET,health,HTTP/2.0,,,500,,tls1.3,health,,
+data_sent,1796133278,2279.000000,,,,,::setup,,,,,,,,,,,
+data_received,1796133278,26628.000000,,,,,::setup,,,,,,,,,,,

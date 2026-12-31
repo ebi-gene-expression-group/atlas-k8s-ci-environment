@@ -1,0 +1,38 @@
+variables:
+    context: fg-115
+    namespace: scxa
+runcharts:
+  - title: Cache lines per 10s
+    position: [[0, 8], [40, 24]]
+    rate-ms: 10000
+    legend:
+        enabled: true
+        details: true
+    scale: 0
+    items:
+      - label: HIT
+        color: 77
+        sample: kubectl --context "$context" logs -n "$namespace" -l app.kubernetes.io/name=scxa-nginx-cache
+            -c nginx --since=10s --tail=100000 --prefix=false | awk '$12=="HIT"{c++}
+            END{print c+0}'
+      - label: HIT+MISS
+        color: 220
+        sample: kubectl --context "$context" logs -n "$namespace" -l app.kubernetes.io/name=scxa-nginx-cache
+            -c nginx --since=10s --tail=100000 --prefix=false | awk '$12=="HIT" ||
+            $12=="MISS"{c++} END{print c+0}'
+gauges:
+  - title: Hit rate
+    position: [[40, 8], [40, 24]]
+    rate-ms: 10000
+    scale: 1
+    color: 77
+    percent-only: false
+    cur:
+        sample: kubectl --context "$context" logs -n "$namespace" -l app.kubernetes.io/name=scxa-nginx-cache
+            -c nginx --since=10s --tail=100000 --prefix=false | awk '$12=="HIT"{h++}
+            $12=="HIT" || $12=="MISS"{d++} END{if (d+0==0) print 0; else printf "%.1f",
+            100*h/d}'
+    max:
+        sample: echo 100
+    min:
+        sample: echo 0

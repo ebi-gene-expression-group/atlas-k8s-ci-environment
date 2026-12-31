@@ -49,6 +49,7 @@ This repo includes a [`Taskfile.yml`](Taskfile.yml) using [Task](https://taskfil
 - **`task test:browser ENV=staging`** — Playwright Test scenarios for the HTML pages (home, experiments, experiment Results/Plots). Add a `tests/browser/scenarios/*.spec.ts` file to cover another page. Same `GXA_SYSTEM_BASE` / `ENV` as the JSON tests. `task test:browser:show` opens the HTML report.
 - **`task deploy ENV=test`** — deploy the GXA/SCXA webapp chart.
 - **`task deploy-solrcloud ENV=staging`** — deploy SolrCloud (`charts/solr-cloud/README.md`).
+- **GXA Grafana logs dashboard and alert** — [docs/monitoring.md](docs/monitoring.md).
 
 Other useful examples: `task deploy-test`, `task open-solr ENV=staging`, `task print-env`, `task mongodb-install ENV=test`. Set `K8S_CONTEXT` (and optionally `RELEASE`, `ENV`) in your environment or a `.env` file at the repo root (see `.env.example`).
 
